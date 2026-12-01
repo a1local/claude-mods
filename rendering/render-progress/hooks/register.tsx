@@ -365,12 +365,12 @@ const poll = async ($: EngineInterface, dir: string, alerts = true, detect = tru
 
 /** The renders as items of the shared row: failed or stalled first, then running, then done. */
 export const deckOf = (found: RenderRow[], nowMs: number, offsetMin: number, cpus = 0): DeckItem[] => {
-  const lines = renderLines(found, nowMs, offsetMin, cpus)
-  return found.map((r, i) => ({
+  // the row shows one item at a time, so each line is laid out alone: no padding to the others' widths
+  return found.map(r => ({
     id: r.id,
     tag: 'render',
     rank: r.stage === 'failed' || r.stage === 'stalled' ? RANK.bad : r.stage === 'done' ? RANK.done : RANK.work,
-    pieces: lines[i] ?? [],
+    pieces: renderLines([r], nowMs, offsetMin, cpus)[0] ?? [],
   }))
 }
 
@@ -399,11 +399,10 @@ export const renderCells = (r: RenderRow, nowMs: number, offsetMin: number, cpus
     : r.stage === 'failed' ? toned(`FAILED ${clock(r.elapsedSec ?? 0)}`, 'bad', true)
     : r.stage === 'stalled' ? toned('stalled', 'bad', true)
     : toned(`ETA:${typeof r.leftSec === 'number' ? hhmm(nowMs + r.leftSec * 1000, offsetMin) : '--:--'}`, 'info')
-  const cells: Row = [
-    [title(cut(name, 26), r.color || nameColor(r.channel || name))],
-    bar(fraction, 10, tone, fraction === null ? STAGE_TEXT[r.stage] : `${Math.floor(fraction * 100)}%`),
-    [when],
-  ]
+  const cells: Row = [[title(cut(name, 26), r.color || nameColor(r.channel || name))]]
+  // a render spotted from its process has no progress to show: no bar, just how long it has run
+  if (r.kind !== 'detected') cells.push(bar(fraction, 10, tone, fraction === null ? STAGE_TEXT[r.stage] : `${Math.floor(fraction * 100)}%`))
+  cells.push([when])
   if (r.framesTotal > 0 && fraction !== null) cells.push([label(`${short(isDone ? r.framesTotal : r.framesDone)}/${short(r.framesTotal)}`)])
   if (typeof r.cores === 'number') cells.push([toned(`${Math.round(r.cores)}${cpus > 0 ? `/${cpus}` : ''}c`, 'warn')])
   return cells
@@ -469,7 +468,7 @@ export const register: Register = (on, options) => {
   // most urgent first, ‹ 2/3 › across them all, ✕ closes the one in view
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const row = deckRow($.ui.resolve(e), 'render-progress', await readDecks($), await read($, view), fn => { void update($, view, fn) })
+    const row = deckRow($.ui.resolve(e), 'render-progress', await readDecks($), await read($, view), fn => { void update($, view, fn) }, e.props.bodyColumns)
     return row ?? next(e)
   })
 }

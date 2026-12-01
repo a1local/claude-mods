@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { alertFor, commandRow, detectRenders, parseEtime, parsePs, recentRate, renderCells, treeOf } from '../hooks/register'
-import { bar, hhmm, nameColor, short } from '../hooks/look'
+import { alertFor, commandRow, deckOf, detectRenders, parseEtime, parsePs, recentRate, renderCells, treeOf } from '../hooks/register'
+import { bar, fit, hhmm, nameColor, short } from '../hooks/look'
 
 const HOME = '/home/demo'
 const REG = `${HOME}/.render-progress`
@@ -270,4 +270,19 @@ test('the finish time uses the speed over the last few minutes, once a minute of
   expect(recentRate([{ atSec: 0, done: 100 }, { atSec: 60, done: 200 }, { atSec: 120, done: 340 }])).toBe(2)
   // no frames added (a hard section, or stalled): no rate, so the whole-run speed is used instead
   expect(recentRate([{ atSec: 0, done: 100 }, { atSec: 120, done: 100 }])).toBe(null)
+})
+
+test('a spotted render has no bar, and the row lays each item out alone', () => {
+  const spotted = { id: 'p1', channel: '', title: 'ffmpeg → seg_1.mp4', kind: 'detected' as const, stage: 'rendering' as const, fraction: null, framesDone: 0, framesTotal: 0, elapsedSec: 350, leftSec: null, cores: 3 }
+  const long = { ...spotted, id: 'p2', title: 'A Much Longer Film Title Here', kind: 'remotion' as const, fraction: 0.5, framesDone: 50, framesTotal: 100, leftSec: 60 }
+  const [a, b] = deckOf([spotted, long], 0, 0, 10)
+  // no bar and no padding out to the longer title of the other item
+  expect(a?.pieces.map(p => p.text).join('')).toBe('ffmpeg → seg_1.mp4  running 05:50  3/10c')
+  expect(b?.pieces.map(p => p.text).join('')).toContain('━━━━━─────  50%')
+})
+
+test('a line too long for the band shortens its title, never its numbers', () => {
+  const pieces = [{ text: 'ffmpeg → a-very-long-output-file-name-v1b.mp4', bold: true }, { text: '  ' }, { text: 'running 09:50' }, { text: '  ' }, { text: '5/10c' }]
+  expect(fit(pieces, 44).map(p => p.text).join('')).toBe('ffmpeg → a-very-long-…  running 09:50  5/10c')
+  expect(fit(pieces, 200)).toBe(pieces)
 })

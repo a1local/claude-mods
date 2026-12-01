@@ -110,17 +110,27 @@ export type Reading = {
   freeGb?: number
   /** Total size of the temp folders, shown only once it is over the warning. */
   tempGb?: number
+  /** The guard's load limit: over it, the line says heavy jobs wait. */
+  loadLimit?: number
+  /** The low-disk warning: free space shows on the line only once it is near it. */
+  freeGbWarn?: number
 }
 
 const fmt = (n: number) => (n >= 100 ? String(Math.round(n)) : n.toFixed(1))
 
 /** `load 6.2/10 · GPU 100% · swap 4.8/6.0G · disk 41G free`; a part that could not be read is left out. */
 export const statusText = (r: Reading): string | undefined => {
+  // quiet by design: the load always, the rest only once it is worth a look (70% of its limit, the
+  // same point a bar turns amber in /machine, which has every number)
+  const near = (share: number) => share >= 0.7
   const parts: [string, string][] = []
-  if (r.load !== undefined) parts.push(['load', `${fmt(r.load)}${r.cpus ? `/${r.cpus}` : ''}`])
-  if (r.gpu !== undefined) parts.push(['GPU', `${r.gpu}%`])
-  if (r.swap) parts.push(['swap', `${r.swap.usedGb.toFixed(1)}/${r.swap.totalGb.toFixed(1)}G`])
-  if (r.freeGb !== undefined) parts.push(['disk', `${Math.floor(r.freeGb)}G free`])
+  if (r.load !== undefined) {
+    const over = r.loadLimit !== undefined && r.load > r.loadLimit
+    parts.push(['load', `${fmt(r.load)}${r.cpus ? `/${r.cpus}` : ''}${over ? ' ⚠ heavy jobs wait' : ''}`])
+  }
+  if (r.gpu !== undefined && r.gpu >= 90) parts.push(['GPU', `${r.gpu}%`])
+  if (r.swap && r.swap.totalGb > 0 && near(r.swap.usedGb / r.swap.totalGb)) parts.push(['swap', `${r.swap.usedGb.toFixed(1)}/${r.swap.totalGb.toFixed(1)}G`])
+  if (r.freeGb !== undefined && (r.freeGbWarn === undefined || near(r.freeGbWarn / Math.max(r.freeGb, 0.1)))) parts.push(['disk', `${Math.floor(r.freeGb)}G free`])
   if (r.tempGb !== undefined) parts.push(['temp', `${Math.round(r.tempGb)}G`])
   return parts.length > 0 ? status(parts) : undefined
 }
@@ -431,6 +441,8 @@ const measure = async ($: EngineInterface, s: State) => {
       gpu: s.last.gpu,
       swap: s.last.swap,
       freeGb,
+      loadLimit: s.loadLimit,
+      freeGbWarn: s.freeGbWarn,
       tempGb: s.tempGb !== undefined && s.tempGb > s.tempGbWarn ? s.tempGb : undefined,
     }))
     // du is slow: it runs in the background, and the line shows its result from the next refresh

@@ -185,8 +185,8 @@ export const bandRows = (all: Row[], nowMs: number, offsetMin: number): Row[] =>
 /** The band's rows as items of the shared row: overdue ranks with failures, due soon after renders. */
 export const deckOf = (all: Row[], nowMs: number, offsetMin: number): DeckItem[] => {
   const list = bandRows(all, nowMs, offsetMin)
-  const lines = bandPieces(list, nowMs, offsetMin)
-  return list.map((r, i) => ({ id: r.id, tag: 'upload', rank: statusOf(r, nowMs) === 'overdue' ? RANK.bad : RANK.warn, pieces: lines[i] ?? [] }))
+  // the row shows one item at a time, so each line is laid out alone: no padding to the others' widths
+  return list.map(r => ({ id: r.id, tag: 'upload', rank: statusOf(r, nowMs) === 'overdue' ? RANK.bad : RANK.warn, pieces: bandPieces([r], nowMs, offsetMin)[0] ?? [] }))
 }
 
 /** `38m`, `2h5m`, `2h`: the short span the band uses. */
@@ -316,7 +316,7 @@ export const register: Register = (on, options) => {
   // running, most urgent first, ‹ 2/3 › across them all, ✕ closes the one in view
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const row = deckRow($.ui.resolve(e), 'publish-schedule', await readDecks($), await read($, viewAtom), fn => { void update($, viewAtom, fn) })
+    const row = deckRow($.ui.resolve(e), 'publish-schedule', await readDecks($), await read($, viewAtom), fn => { void update($, viewAtom, fn) }, e.props.bodyColumns)
     return row ?? next(e)
   })
 }

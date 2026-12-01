@@ -235,10 +235,25 @@ export const deckItems = (decks: readonly Sourced[], view: DeckView): (DeckItem 
 }
 
 /**
- * The shared row, drawn by the first loaded mod of DECK_PLUGINS (`me` is the mod asking); undefined
- * when another mod draws it or nothing is due. `setView` writes the drawing mod's own DeckView.
+ * Makes a line fit `max` cells by cutting its longest piece (the title, nearly always) with an `…`,
+ * so the end of the line (the numbers) is never the part that falls off.
  */
-export const deckRow = (ui: UI, me: string, decks: readonly Sourced[], view: DeckView, setView: (fn: (v: DeckView) => DeckView) => void) => {
+export const fit = (pieces: Piece[], max: number): Piece[] => {
+  const over = pieces.reduce((n, p) => n + p.text.length, 0) - max
+  if (over <= 0) return pieces
+  const longest = pieces.reduce((a, p) => (p.text.length > a.text.length ? p : a), pieces[0] as Piece)
+  const keep = Math.max(4, longest.text.trimEnd().length - over)
+  return pieces.map(p => (p === longest ? { ...p, text: cut(p.text.trimEnd(), keep) } : p))
+}
+
+/** Cells the row's controls take: ✕, and ‹ 2/3 › when there are several items. */
+const CONTROLS = 18
+
+/**
+ * The shared row, drawn by the first loaded mod of DECK_PLUGINS (`me` is the mod asking); undefined
+ * when another mod draws it or nothing is due. `setView` writes the drawing mod's own DeckView; `columns` is the band's width (`e.props.bodyColumns`).
+ */
+export const deckRow = (ui: UI, me: string, decks: readonly Sourced[], view: DeckView, setView: (fn: (v: DeckView) => DeckView) => void, columns = 0) => {
   if (decks[0]?.plugin !== me) return undefined
   const resets = decks.reduce((s, d) => s + (d.deck.reset || 0), 0)
   const items = deckItems(decks, view)
@@ -246,7 +261,9 @@ export const deckRow = (ui: UI, me: string, decks: readonly Sourced[], view: Dec
   const fresh = (v: DeckView): DeckView => (v.resets === resets ? v : { at: 0, resets, hidden: [] })
   const at = Math.min(Math.max(0, view.resets === resets ? view.at : 0), items.length - 1)
   const it = items[at] as DeckItem & { key: string }
-  const pieces: Piece[] = it.tag ? [label(it.tag), { text: '  ' }, ...it.pieces] : it.pieces
+  const tagged: Piece[] = it.tag ? [label(it.tag), { text: '  ' }, ...it.pieces] : it.pieces
+  // `columns` is the band's width in cells, when the surface says: a line too long for it shortens its title
+  const pieces = columns > 40 ? fit(tagged, columns - CONTROLS) : tagged
   return bandLine(ui, it.key, pieces, () => setView(v => ({ ...fresh(v), hidden: [...fresh(v).hidden, it.key] })), {
     at,
     total: items.length,

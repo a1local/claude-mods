@@ -161,9 +161,9 @@ test('the band: one line, the most urgent first, ‹ 1/2 › to flick; ✕ close
   expect((await ui.find({ type: 'Box', key: missed }))?.text).toBe('✕‹1/2›upload  late 4h25m  Other Channel  Missed Short')
   expect(await ui.find({ type: 'Box', key: soon })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /^late/ }))?.props.color).toBe('error')
-  // › shows the next, lined up with the first
+  // › shows the next, laid out alone (no padding to the first one's widths)
   await ui.press({ key: 'band-next' })
-  expect((await ui.find({ type: 'Box', key: soon }))?.text).toBe('✕‹2/2›upload  in 30m      Demo Channel   Soon Short')
+  expect((await ui.find({ type: 'Box', key: soon }))?.text).toBe('✕‹2/2›upload  in 30m  Demo Channel  Soon Short')
   expect((await ui.find({ type: 'Text', text: 'in 30m' }))?.props.color).toBe('warning')
   // lines that are done, later or tomorrow stay off the band
   expect(await ui.find({ type: 'Text', text: /Evening Short/ })).toBeUndefined()
