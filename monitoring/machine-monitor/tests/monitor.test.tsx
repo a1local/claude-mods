@@ -51,7 +51,7 @@ test('the status line reads load, GPU, swap and disk from the commands', async (
   const { lines } = setup(on, '6.21')
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(lines[lines.length - 1]).toBe('load 6.2/10 · GPU 100% · swap 4.8/6.0G')
+  expect(lines[lines.length - 1]).toBe('load 6.2/10 · GPU 100% · swap 4.8/6.0G · disk 41G free')
 })
 
 test('a command that fails is left out of the status line', async ($, on) => {
@@ -59,7 +59,7 @@ test('a command that fails is left out of the status line', async ($, on) => {
   const { lines } = setup(on, '', { gpu: false })
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(lines[lines.length - 1]).toBe('swap 4.8/6.0G')
+  expect(lines[lines.length - 1]).toBe('swap 4.8/6.0G · disk 41G free')
 })
 
 test('the guard refuses a heavy command while the load is over the limit', async ($, on) => {
@@ -153,7 +153,7 @@ test('low disk and big temp folders warn once per crossing', async ($, on) => {
   expect(toasts.filter(t => t === 'Temp folders: 30 GB (limit 20 GB)').length).toBe(1)
   expect(notes.length).toBe(2)
   expect(notes).toContain('Disk: only 10 GB free on ~')
-  expect(lines[lines.length - 1]).toBe('load 3.0/10 · GPU 100% · swap 4.8/6.0G · disk 10G free · temp 30G')
+  expect(lines[lines.length - 1]).toBe('load 3.0/10 · GPU 100% · swap 4.8/6.0G · disk 10G free ⚠ · temp 30G')
 })
 
 test('parsers and the pattern match', () => {
@@ -292,12 +292,12 @@ test('only programs being run count, not words in their arguments', () => {
   ]) expect([cmd, isHeavy(cmd, heavy)]).toEqual([cmd, false])
 })
 
-test('the status line is quiet: the load always, the rest only once it is worth a look', () => {
-  // all well: 41 GB free against a 20 GB warning, GPU and swap low
-  expect(statusText({ load: 6.2, cpus: 10, gpu: 53, swap: { usedGb: 0.7, totalGb: 2 }, freeGb: 41, loadLimit: 30, freeGbWarn: 20 })).toBe('load 6.2/10')
-  // free space near the warning shows; so do a full GPU and swap at 70%
-  expect(statusText({ load: 6.2, cpus: 10, gpu: 95, swap: { usedGb: 1.5, totalGb: 2 }, freeGb: 25, loadLimit: 30, freeGbWarn: 20 }))
-    .toBe('load 6.2/10 · GPU 95% · swap 1.5/2.0G · disk 25G free')
+test('the status line: load, swap and disk always; the GPU only when nearly full', () => {
+  // a GPU at 53% is left off
+  expect(statusText({ load: 6.2, cpus: 10, gpu: 53, swap: { usedGb: 0.7, totalGb: 2 }, freeGb: 41, loadLimit: 30, freeGbWarn: 20 })).toBe('load 6.2/10 · swap 0.7/2.0G · disk 41G free')
+  // a nearly full GPU shows; free space under the warning is marked
+  expect(statusText({ load: 6.2, cpus: 10, gpu: 95, swap: { usedGb: 1.5, totalGb: 2 }, freeGb: 15, loadLimit: 30, freeGbWarn: 20 }))
+    .toBe('load 6.2/10 · GPU 95% · swap 1.5/2.0G · disk 15G free ⚠')
   // over the guard's limit: says what that means
   expect(statusText({ load: 34, cpus: 10, loadLimit: 30 })).toBe('load 34.0/10 ⚠ heavy jobs wait')
 })

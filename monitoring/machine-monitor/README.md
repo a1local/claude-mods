@@ -5,20 +5,14 @@ Keeps an eye on a Mac that runs long renders and several Claude Code sessions at
 **1. A status line under the prompt**, refreshed every 5 seconds:
 
 ```
-load 6.2/10
-```
-
-It stays quiet on purpose: the load is always there, and the other numbers join only once they are worth a look (`/machine` has all of them, always):
-
-```
-load 34.0/10 ⚠ heavy jobs wait · GPU 100% · swap 4.8/6.0G · disk 25G free
+load 6.2/10 · swap 4.8/6.0G · disk 41G free
 ```
 
 - **load**: the 1-minute load average, out of the number of CPU cores. Over the load limit it adds `⚠ heavy jobs wait`.
-- **GPU**: shown from 90% busy.
-- **swap**: swap in use out of the swap file's current size, shown from 70% full.
-- **disk**: free space on the watched path with the least room, shown once it nears the low-disk warning.
-- **temp**: the total size of the temp folders, shown only while it is over the warning.
+- **swap**: swap in use out of the swap file's current size.
+- **disk**: free space on the watched path with the least room, marked `⚠` under the low-disk warning.
+- **GPU**: added only from 90% busy.
+- **temp**: the total size of the temp folders, added only while it is over the warning.
 
 Anything that can't be read is left out of the line.
 

@@ -120,17 +120,16 @@ const fmt = (n: number) => (n >= 100 ? String(Math.round(n)) : n.toFixed(1))
 
 /** `load 6.2/10 · GPU 100% · swap 4.8/6.0G · disk 41G free`; a part that could not be read is left out. */
 export const statusText = (r: Reading): string | undefined => {
-  // quiet by design: the load always, the rest only once it is worth a look (70% of its limit, the
-  // same point a bar turns amber in /machine, which has every number)
-  const near = (share: number) => share >= 0.7
+  // the load, swap and free disk always (the three worth a glance at any time); the GPU only when
+  // it is nearly full, the temp folders only over their warning. /machine has every number
   const parts: [string, string][] = []
   if (r.load !== undefined) {
     const over = r.loadLimit !== undefined && r.load > r.loadLimit
     parts.push(['load', `${fmt(r.load)}${r.cpus ? `/${r.cpus}` : ''}${over ? ' ⚠ heavy jobs wait' : ''}`])
   }
   if (r.gpu !== undefined && r.gpu >= 90) parts.push(['GPU', `${r.gpu}%`])
-  if (r.swap && r.swap.totalGb > 0 && near(r.swap.usedGb / r.swap.totalGb)) parts.push(['swap', `${r.swap.usedGb.toFixed(1)}/${r.swap.totalGb.toFixed(1)}G`])
-  if (r.freeGb !== undefined && (r.freeGbWarn === undefined || near(r.freeGbWarn / Math.max(r.freeGb, 0.1)))) parts.push(['disk', `${Math.floor(r.freeGb)}G free`])
+  if (r.swap) parts.push(['swap', `${r.swap.usedGb.toFixed(1)}/${r.swap.totalGb.toFixed(1)}G`])
+  if (r.freeGb !== undefined) parts.push(['disk', `${Math.floor(r.freeGb)}G free${r.freeGbWarn !== undefined && r.freeGb < r.freeGbWarn ? ' ⚠' : ''}`])
   if (r.tempGb !== undefined) parts.push(['temp', `${Math.round(r.tempGb)}G`])
   return parts.length > 0 ? status(parts) : undefined
 }
