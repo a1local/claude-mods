@@ -21,6 +21,11 @@ const problemAtom = atom({ plugin: 'publish-schedule', key: 'problem' } as const
 const deckAtom = atom({ plugin: 'publish-schedule', key: 'deck' } as const, { items: [], reset: 0 })
 const viewAtom = atom({ plugin: 'publish-schedule', key: 'view' } as const, NO_VIEW)
 let bandOn = true // the `band` setting
+// the `refreshCommand` setting: a shell command that rebuilds the schedule file from your own records,
+// run before the file is read, at most every REFRESH_MS (and on every /publishing)
+let refreshCmd = ''
+let refreshedAt = 0
+const REFRESH_MS = 5 * 60 * 1000
 
 /** `2026-11-28T14:00` (local, `offsetMin` east of UTC) as epoch ms, or NaN. */
 export const localMs = (at: string, offsetMin: number): number => {
@@ -201,8 +206,13 @@ export const bandPieces = (list: Row[], nowMs: number, _offsetMin: number): Piec
 const homeOf = async ($: EngineInterface) =>
   $.process.run(['printenv', 'HOME']).then(r => r.stdout.trim()).catch(() => '')
 
-const poll = async ($: EngineInterface, file: string) => {
+const poll = async ($: EngineInterface, file: string, isAsked = false) => {
   const nowMs = await $.clock.now()
+  if (refreshCmd && (isAsked || nowMs - refreshedAt >= REFRESH_MS)) {
+    refreshedAt = nowMs
+    // a refresh that fails leaves the file as it was, which is still read
+    await $.process.run(['sh', '-c', refreshCmd], { timeoutMs: 30000 }).catch(() => undefined)
+  }
   const offsetMin = await read($, offsetAtom)
   let found: Row[] = []
   let problem = ''
@@ -268,6 +278,8 @@ async function markRow($: EngineInterface, ctx: Ctx, n: number) {
 export const register: Register = (on, options) => {
   const ctx: Ctx = { file: '', numbered: [] }
   bandOn = options.band !== 'off'
+  refreshCmd = typeof options.refreshCommand === 'string' ? options.refreshCommand.trim() : ''
+  refreshedAt = 0
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
@@ -284,7 +296,7 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'publishing' }, async ($, e) => {
-    if (ctx.file) await poll($, ctx.file)
+    if (ctx.file) await poll($, ctx.file, true)
     const args = (e.args ?? '').trim()
     const done = /^done\s+(\d+)$/i.exec(args)
     if (done) return markRow($, ctx, Number(done[1]))

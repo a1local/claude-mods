@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { align, bar, change, label, nameColor, num, recall, remember, replyBox, title } from './look'
+import { align, bar, change, heading, label, nameColor, num, recall, remember, replyBox, title } from './look'
 import type { Cell, Reply, Row } from './look'
 import { hhmm } from './look'
 
@@ -194,8 +194,8 @@ export const statsReply = (refs: ChannelRef[], last: Last, daily: Daily, today: 
   // numbers are right-aligned within their column, so the digits line up
   const subsText = (r: ChannelRef) => { const s = last[refKey(r)]; return !s ? '' : s.subs === null ? 'hidden' : full(s.subs) }
   const wSubs = Math.max(0, ...refs.map(r => subsText(r).length))
-  const wViews = Math.max(0, ...refs.map(r => full(last[refKey(r)]?.views ?? 0).length))
-  const wVideos = Math.max(0, ...refs.map(r => full(last[refKey(r)]?.videos ?? 0).length))
+  const viewsText = (r: ChannelRef) => { const s = last[refKey(r)]; return s ? compact(s.views) : '' }
+  const wViews = Math.max(0, ...refs.map(r => viewsText(r).length))
   const rows: Row[] = refs.map(r => {
     const s = last[refKey(r)]
     const p = prev[refKey(r)]
@@ -204,26 +204,26 @@ export const statsReply = (refs: ChannelRef[], last: Last, daily: Daily, today: 
     if (!s) return [nameCell, [label('not fetched yet')]]
     const subs = s.subs
     const frac = subs === null ? null : Math.min(1, subs / SUB_GOAL)
-    const pct = frac === null ? '' : `${frac < 0.1 && frac > 0 ? (frac * 100).toFixed(1) : Math.floor(frac * 100)}%`
+    // whole percents; a channel with any subscribers at all shows 1%, not 0%
+    const pct = frac === null ? '' : `${frac > 0 ? Math.max(1, Math.floor(frac * 100)) : 0}%`
     const delta = (a: number | null, b: number | null | undefined) => (a == null || b == null ? null : a - b)
+    // less is more: the name, subscribers and today's change, how far to the goal, views and their change
     return [
       nameCell,
-      [num(subsText(r).padStart(wSubs)), label(subs === 1 ? ' sub' : ' subs'), ...change(delta(subs, p?.subs))],
-      bar(frac, 12, frac !== null && frac >= 1 ? 'good' : 'work', pct),
-      [label(subs === null ? '' : subs >= SUB_GOAL ? 'reached!' : `${full(SUB_GOAL - subs)} to go`)],
-      [num(full(s.views).padStart(wViews)), label(' views'), ...change(delta(s.views, p?.views))],
-      [num(full(s.videos).padStart(wVideos)), label(' videos')],
+      [num(subsText(r).padStart(wSubs)), ...change(delta(subs, p?.subs))],
+      frac === null ? [label('hidden')] : bar(frac, 10, frac >= 1 ? 'good' : 'work', pct),
+      [num(viewsText(r).padStart(wViews)), ...change(delta(s.views, p?.views))],
     ]
   })
+  const table = rows.length > 0 ? [heading('channel', 'subs', `to ${full(SUB_GOAL)}`, 'views'), ...rows] : rows
   const ats = refs.map(r => last[refKey(r)]?.at).filter((n): n is number => typeof n === 'number')
   const at = ats.length > 0 ? Math.min(...ats) : undefined
   const foot = [
     at === undefined ? 'not fetched yet' : `updated ${hhmm(at, offsetMin)}`,
     before ? `changes since ${before}` : 'daily changes start tomorrow',
-    'watch hours need YouTube Analytics (not connected)',
     ...(note ? [note] : []),
   ].join(' · ')
-  return { title: 'YouTube channels', rows: align(rows), foot, empty: 'No channels listed.' }
+  return { title: 'YouTube channels', rows: align(table), foot, empty: 'No channels listed.' }
 }
 
 /** `/channel-stats`: fetches if a key is found, then answers the table; the mod draws it as a boxed table. */

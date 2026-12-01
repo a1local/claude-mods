@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { crossing, isHeavy, machineReply, parseDf, parseDisk, parseGpu, parseSwap, statusText, toneOf, unexpandHome } from '../hooks/register'
+import { crossing, denyText, isHeavy, machineReply, parseBusy, parseDf, parseDisk, parseGpu, parseSwap, statusText, toneOf, unexpandHome } from '../hooks/register'
 
 const HOME = '/home/demo'
 const CONFIG = `${HOME}/.claude-mods/machine-monitor.json`
@@ -70,7 +70,7 @@ test('the guard refuses a heavy command while the load is over the limit', async
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const res = await $.tool.call({ tool: 'Bash', command: 'npx remotion render src/index.ts Film out.mp4' })
-  expect(res.deny).toBe('Machine load is 34 (limit 20). Wait a few minutes and retry; check with uptime.')
+  expect(res.deny).toBe('Machine load is 34 (limit 20). Retry when it drops; /machine shows what is running.')
   expect(ranCommand).toBe(false)
 })
 
@@ -132,7 +132,7 @@ test('heavy patterns come from the config file', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'ffmpeg -i a b' })
   const res = await $.tool.call({ tool: 'Bash', command: 'make video' })
   expect(calls).toBe(1)
-  expect(res.deny).toBe('Machine load is 50 (limit 20). Wait a few minutes and retry; check with uptime.')
+  expect(res.deny).toBe('Machine load is 50 (limit 20). Retry when it drops; /machine shows what is running.')
 })
 
 test('low disk and big temp folders warn once per crossing', async ($, on) => {
@@ -188,11 +188,11 @@ test('/machine answers one row per measure with a bar against its limit', async 
   const out = await $.command.run(RUN)
   expect((out.text ?? '').split('\n')).toEqual([
     'Machine',
-    'load    [######----]   62%  6.2 of 10 cores',
-    'GPU     [##########]  100%',
-    'swap    [########--]   80%  4.8 of 6.0 GB',
-    'disk ~  [#########-]   91%  41 GB free of 460 GB',
-    'limit 20 · heavy jobs held back above it · updated 21:45',
+    'load    ━━━━━━────   62%  6.2 of 10 cores',
+    'GPU     ━━━━━━━━━━  100%',
+    'swap    ━━━━━━━━──   80%  4.8 of 6.0 GB',
+    'disk ~  ━━━━━━━━━─   91%  41 GB free of 460 GB',
+    'heavy jobs wait above load 20 · updated 21:45',
   ])
 })
 
@@ -233,10 +233,10 @@ test('the /machine reply draws in the chat as rows coloured by tone, on terminal
       props: { command: 'machine', args: '', text: out.text ?? '', isErrored: false },
     })
     expect((await ui.find({ type: 'Text', text: 'Machine' }))?.props.bold).toBe(true)
-    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe('load    [##########]  160%  16.0 of 10 cores')
-    expect((await ui.find({ type: 'Box', key: 'row-3' }))?.text).toBe('disk ~  [##########]   98%  10 GB free of 460 GB')
-    expect((await ui.find({ type: 'Box', key: 'row-4' }))?.text).toBe('temp    [##########]  150%  30.0 of 20 GB')
-    expect((await ui.find({ type: 'Box', key: 'foot' }))?.text).toBe('limit 20 · heavy jobs held back above it · updated 21:45')
+    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe('load    ━━━━━━━━━━  160%  16.0 of 10 cores')
+    expect((await ui.find({ type: 'Box', key: 'row-3' }))?.text).toBe('disk ~  ━━━━━━━━━━   98%  10 GB free of 460 GB')
+    expect((await ui.find({ type: 'Box', key: 'row-4' }))?.text).toBe('temp    ━━━━━━━━━━  150%  30.0 of 20 GB')
+    expect((await ui.find({ type: 'Box', key: 'foot' }))?.text).toBe('heavy jobs wait above load 20 · updated 21:45')
     // load 16 of the limit 20 is close to it: warn; GPU full: warn; 10 GB free under the 20 GB warning: bad
     expect((await ui.find({ type: 'Text', text: '160%' }))?.props.color).toBe('warning')
     expect((await ui.find({ type: 'Text', text: ' 98%' }))?.props.color).toBe('error')
@@ -253,9 +253,16 @@ test('the reply\'s tones: good under 70% of the limit, warn above, bad over it',
   expect(toneOf(1.2)).toBe('bad')
   const reply = machineReply({ load: 3, cpus: 10, gpu: 20, swap: { usedGb: 5.5, totalGb: 6 }, disks: [], loadLimit: 20, freeGbWarn: 20, tempGbWarn: 20, at: AT, offsetMin: 600 })
   const colorOf = (row: number, text: string) => reply.rows[row]?.find(p => p.text === text)?.color
-  expect(colorOf(0, '###')).toBe('success')
-  expect(colorOf(1, '##')).toBe('success')
-  expect(colorOf(2, '#########')).toBe('warning')
+  expect(colorOf(0, '━━━')).toBe('success')
+  expect(colorOf(1, '━━')).toBe('success')
+  expect(colorOf(2, '━━━━━━━━━')).toBe('warning')
+  // what is using the machine: every process of a name added up, the busiest three, under the measures
+  const busiest = parseBusy(' 310.0 /p/node_modules/.bin/chrome-headless-shell\n 215.5 /usr/local/bin/node\n  90.0 /Applications/Blender.app/Contents/MacOS/Blender\n 100.0 chrome-headless-shell\n  12.0 /usr/sbin/tiny\n  45.0 other\n')
+  expect(busiest).toEqual([{ name: 'chrome-headless-shell', cores: 4.1 }, { name: 'node', cores: 2.155 }, { name: 'Blender', cores: 0.9 }])
+  const withBusy = machineReply({ load: 3, cpus: 10, disks: [], busiest, loadLimit: 20, freeGbWarn: 20, tempGbWarn: 20, at: AT, offsetMin: 600 })
+  expect(withBusy.rows[1]?.map(p => p.text).join('')).toBe('busiest  chrome-headless-shell 4.1 · node 2.2 · Blender 0.9 cores')
+  // and a held-back job is told what the machine is busy with
+  expect(denyText(34, 30, busiest)).toBe('Machine load is 34 (limit 30), mostly chrome-headless-shell (4.1 cores) and node (2.2 cores). Retry when it drops; /machine shows what is running.')
   expect(machineReply({ disks: [], loadLimit: 20, freeGbWarn: 20, tempGbWarn: 20, offsetMin: 0 }).foot).toContain('not measured yet')
   expect(parseDisk(DF(41 * 1048576))?.freeGb).toBe(41)
   expect(unexpandHome(`${HOME}/Renders`, HOME)).toBe('~/Renders')

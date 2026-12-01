@@ -79,8 +79,11 @@ test('the status line and /channel-stats show the numbers the API answers', OPTI
   // change since the last earlier day kept (2027-01-14); a channel with no earlier numbers shows none
   const lines = out.text?.split('\n') ?? []
   expect(lines[0]).toBe('YouTube channels')
-  expect(lines[1]).toBe('Demo Animals  412 subs +12  [####41%-----]  588 to go  18,234 views +1,234  9 videos')
-  expect(lines[2]).toBe('Demo Space     38 subs      [----3.8%----]  962 to go     950 views         2 videos')
+  expect(lines.slice(1, 4)).toEqual([
+    'channel       subs     to 1,000         views',
+    'Demo Animals  412 +12  ━━━━──────  41%  18.2k +1,234',
+    'Demo Space     38      ━─────────   3%    950',
+  ])
   expect(out.text).toContain('changes since 2027-01-14')
 })
 
@@ -150,7 +153,7 @@ test('a key file saved after the session started is picked up by /channel-stats'
   expect(statuses[statuses.length - 1]).toContain('Demo Animals 412/1k subs')
 })
 
-test('the reply draws in the chat as styled rows: name, subs, a bar to 1k, views, videos', OPTIONS, async ($, on) => {
+test('the reply draws in the chat as a table: channel, subs, a bar to 1,000, views', OPTIONS, async ($, on) => {
   engine(on, { daily: { '2027-01-14': { 'id:UC0000000000000000000001': { subs: 400, views: 17000, videos: 8 } } } })
   on('http.fetch', (_, e) => answer(e.url.includes('forHandle=') ? [SPACE] : [ANIMALS]))
 
@@ -162,10 +165,11 @@ test('the reply draws in the chat as styled rows: name, subs, a bar to 1k, views
       plugin: 'channel-stats', surface, component: 'CommandOutput',
       props: { command: 'channel-stats', args: '', text: out.text ?? '', isErrored: false },
     })
-    // the shared look: one line per channel, columns lined up, the percent inside the bar;
+    // the shared look: dim column names, then one line per channel, columns lined up;
     // +12 subs and +1,234 views since yesterday, in green
-    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text)
-      .toBe('Demo Animals  412 subs +12  [####41%-----]  588 to go  18,234 views +1,234  9 videos')
+    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe('channel       subs     to 1,000         views')
+    expect((await ui.find({ type: 'Text', text: 'to 1,000' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Box', key: 'row-1' }))?.text).toBe('Demo Animals  412 +12  ━━━━──────  41%  18.2k +1,234')
     expect((await ui.find({ type: 'Text', text: ' +12' }))?.props.color).toBe('success')
     expect((await ui.find({ type: 'Text', text: /^Demo Animals/ }))?.props.mono).toBe(true)
     expect((await ui.find({ type: 'Box', key: 'foot' }))?.text).toContain('changes since 2027-01-14')

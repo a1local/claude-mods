@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { align, cut, label, num, recall, remember, replyBox, title } from './look'
+import { align, cut, heading, label, num, recall, remember, replyBox, title } from './look'
 import type { Reply, Row } from './look'
 import type { Rule } from '../types'
 
@@ -153,7 +153,8 @@ export const guardReply = (loaded: Loaded | { error: string }, counts: Record<st
   }
   // the count column is right-aligned, so 2× and 12× line up
   // a missing or broken rules file shows its footnote in the bad tone
-  return { title: 'Command guard', rows: align(rows, [2]), foot, footTone: bad ? 'bad' : undefined, empty: 'No rules in the file.' }
+  const table = rows.length > 0 ? [heading('rule', 'tool', 'hits', 'why'), ...rows] : rows
+  return { title: 'Command guard', rows: align(table, [2]), foot, footTone: bad ? 'bad' : undefined, empty: 'No rules in the file.' }
 }
 
 export const register: Register = (on, options) => {

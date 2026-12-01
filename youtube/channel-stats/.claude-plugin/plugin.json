@@ -1,6 +1,6 @@
 {
   "name": "channel-stats",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "YouTube channel numbers in Claude Code: subscribers and views of your channels in the status line, refreshed every 30 minutes, and a /stats table with the change since yesterday. Uses a YouTube Data API key.",
   "author": {
     "name": "A1 Local"

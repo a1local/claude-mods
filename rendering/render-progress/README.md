@@ -3,22 +3,23 @@
 A progress bar above the prompt in Claude Code (the desktop app and the terminal) for renders that take minutes or hours. One line per render:
 
 ```
-✕  render  The Longest Night On Mars  [########54%#----]  ETA:21:58  7.4k/13.5k  2/10c
+✕  render  The Longest Night On Mars  ━━━━━─────  54%  ETA:21:58  7.4k/13.5k  2/10c
 ```
 
 - **Title**, coloured by channel, so different projects are easy to tell apart.
-- **Bar** with the percent inside it. While a render is bundling or uploading, the stage is written there instead.
+- **Bar** and its percent. While a render is bundling or uploading, the stage is written there instead.
+- **ETA** is worked out from the speed over the last 5 minutes, so it follows a render through its fast and slow sections instead of averaging the whole run.
 - **Finish time** in your time zone (`ETA:21:58`). When a render is over, `done 3:31:00` in green or `FAILED` in red.
 - **Frames** done out of the total.
 - **Cores**: CPU cores the render's processes are using now, out of the computer's total.
 
-It shows every render on the computer, whichever session or terminal started it. Renders that describe themselves (below) get a percentage and a finish time. Any other `remotion render` or `blender -b` run, or `ffmpeg` run over a minute long (say, frames being made into a film), it spots on its own, with no percentage, since that progress only goes to whoever started it: `Ep02 → picture-v1.mp4  [--rendering--]  running 16:03  3/10c`. Turn that off with the **Spot other renders** setting. With nothing rendering, nothing is drawn. A finished render stays for 2 hours. The band stays one line high: with several renders, **‹ 2/3 ›** at its start, after the **✕**, flicks between them. With [publish-schedule](../../youtube/publish-schedule/) installed too, the two share that one line, most urgent first (a failed render or an overdue upload, then renders running, uploads due soon, renders done), and ‹ › runs across both. The **✕** closes the item in view. `/renders` brings closed rows back and lists every render in the chat:
+It shows every render on the computer, whichever session or terminal started it. Renders that describe themselves (below) get a percentage and a finish time. Any other `remotion render` or `blender -b` run, or `ffmpeg` run over a minute long (say, frames being made into a film), it spots on its own, with no percentage, since that progress only goes to whoever started it: `Ep02 → picture-v1.mp4  [--rendering--]  running 16:03  3/10c`. Turn that off with the **Spot other renders** setting. With nothing rendering, nothing is drawn. A finished render shows when it finished (`done 18:27`) and leaves after 30 minutes; a failed one stays for 2 hours. The band stays one line high: with several renders, **‹ 2/3 ›** at its start, after the **✕**, flicks between them. With [publish-schedule](../../youtube/publish-schedule/) installed too, the two share that one line, most urgent first (a failed render or an overdue upload, then renders running, uploads due soon, renders done), and ‹ › runs across both. The **✕** closes the item in view. `/renders` brings closed rows back and lists every render in the chat:
 
 ```
 ╭──────────────────────────────────────────────────────────────────────╮
 │ Renders                                                              │
-│ The Longest Night On Mars  [########54%#----]  ETA:21:58  7.4k/13.5k │
-│ Ocean Giants               [######100%######]  done 3:31:00          │
+│ The Longest Night On Mars  ━━━━━─────  54%  ETA:21:58  7.4k/13.5k    │
+│ Ocean Giants               ━━━━━━━━━━ 100%  done 18:27               │
 │ 1 rendering · 1 done · closed rows shown again above the prompt      │
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
@@ -80,7 +81,7 @@ printf 'kind=remotion\ntitle=%s\nchannel=%s\nwork=%s\nframes=%s\nstart=%s\npid=%
 | `cmd=` | A command (run with `sh -c`) that prints one line of JSON: `{"total": n, "done": n, "running": true, "started": unixSeconds, "finished": unixSeconds, "pids": [n]}`. `started`, `finished` and `pids` are optional |
 | `cwd=` | Folder to run it in |
 
-It runs at most every 15 seconds. The row shows while `running` is true, and the finish time comes from how fast `done` rose over the last 10 minutes. Once `done` reaches `total` the row turns green as `done` (with an alert) and leaves 2 hours after `finished`, or after it was first seen complete if the command gives no `finished`. A Blender example that counts saved frames:
+It runs at most every 15 seconds. The row shows while `running` is true, and the finish time comes from how fast `done` rose over the last 10 minutes. Once `done` reaches `total` the row turns green as `done` (with an alert) and leaves 30 minutes after `finished`, or after it was first seen complete if the command gives no `finished`. A Blender example that counts saved frames:
 
 ```
 kind=command

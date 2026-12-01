@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { alertFor, commandRow, detectRenders, parseEtime, parsePs, treeOf } from '../hooks/register'
-import { bar, nameColor, short } from '../hooks/look'
+import { alertFor, commandRow, detectRenders, parseEtime, parsePs, recentRate, renderCells, treeOf } from '../hooks/register'
+import { bar, hhmm, nameColor, short } from '../hooks/look'
 
 const HOME = '/home/demo'
 const REG = `${HOME}/.render-progress`
@@ -75,9 +75,9 @@ test('a Remotion render half done shows title, bar, ETA, frames and cores', asyn
   // part1 finished (its 1000 frames) + 500 + 500 = 2,000 of 3,000 after an hour: 30 min left;
   // 07:30 UTC + 30 min at +0800 is 16:00. 2.5 cores (0.4 + 2.1, not the unrelated 0.9), rounded to 3 of 10
   const line = await ui.find({ type: 'Box', key: 'render-progress:demo-123' })
-  expect(line?.text).toBe('✕render  Predators Then And Now  [######66%##-----]  ETA:16:00  2.0k/3.0k  3/10c')
+  expect(line?.text).toBe('✕render  Predators Then And Now  ━━━━━━━───  66%  ETA:16:00  2.0k/3.0k  3/10c')
   // the filled part of the bar is its own coloured piece, and each column its own cell
-  expect((await ui.find({ type: 'Text', text: '######' }))?.props.color).toBe('claude')
+  expect((await ui.find({ type: 'Text', text: '━━━━━━━' }))?.props.color).toBe('claude')
   expect((await ui.find({ type: 'Text', text: '3/10c' }))?.props.color).toBe('warning')
   expect((await ui.find({ type: 'Text', text: /^Predators/ }))?.props.color).toBe(nameColor('Demo Channel'))
   await ui.unmount()
@@ -112,29 +112,31 @@ test('a kind=command render shows what its command reports', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   // one sample so far: no rate yet, so no estimate; no live pids, so no cores column
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Box', key: 'render-progress:blender-film' }))?.text).toBe('✕render  A Blender Film  [######37%-------]  ETA:--:--  5.0k/13.5k')
+  expect((await ui.find({ type: 'Box', key: 'render-progress:blender-film' }))?.text).toBe('✕render  A Blender Film  ━━━━──────  37%  ETA:--:--  5.0k/13.5k')
   // a color= line sets the title's colour
   expect((await ui.find({ type: 'Text', text: /^A Blender/ }))?.props.color).toBe('suggestion')
   // ✕ closes the row; /renders brings it back
   await ui.press({ key: 'close-render-progress:blender-film' })
   expect(await ui.find({ type: 'Box', key: 'render-progress:blender-film' })).toBe(undefined)
   const out = await $.command.run({ command: 'renders', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
-  expect(out.text).toBe('Renders\nA Blender Film  [######37%-------]  ETA:--:--  5.0k/13.5k\n1 rendering · closed rows shown again above the prompt')
+  expect(out.text).toBe('Renders\nA Blender Film  ━━━━──────  37%  ETA:--:--  5.0k/13.5k\n1 rendering · closed rows shown again above the prompt')
   // the reply draws in the chat in the set's look
   const reply = await $.ui.mount({ plugin: 'render-progress', surface: 'desktop', component: 'CommandOutput', props: { command: 'renders', args: '', text: out.text ?? '', isErrored: false } })
-  expect((await reply.find({ type: 'Box', key: 'row-0' }))?.text).toBe('A Blender Film  [######37%-------]  ETA:--:--  5.0k/13.5k')
+  expect((await reply.find({ type: 'Box', key: 'row-0' }))?.text).toBe('A Blender Film  ━━━━──────  37%  ETA:--:--  5.0k/13.5k')
   expect((await reply.find({ type: 'Box', key: 'foot' }))?.text).toContain('1 rendering')
   await reply.unmount()
   expect((await ui.find({ type: 'Box', key: 'render-progress:blender-film' }))?.text).toContain('A Blender Film')
   await ui.unmount()
 })
 
-test('short numbers, the bar with its percent inside, steady channel colours', () => {
+test('short numbers, the bar with its percent beside it, steady channel colours', () => {
   expect(short(999)).toBe('999')
   expect(short(13482)).toBe('13.5k')
-  // 12 cells, half filled; the percent covers cells 4-6, so the fill shows on either side
-  expect(bar(0.5, 12, 'work', '50%').map(p => p.text).join('')).toBe('[####50%-----]')
-  expect(bar(null, 12, 'work', 'bundling').map(p => p.text).join('')).toBe('[--bundling--]')
+  // 12 cells, half of them the heavy line; the percent after it, right-aligned in four cells
+  expect(bar(0.5, 12, 'work', '50%').map(p => p.text).join('')).toBe('━━━━━━──────  50%')
+  expect(bar(0.5, 12, 'work', '50%')[0]?.color).toBe('claude')
+  // nothing to measure: the stage on a dotted line as wide as a bar with its percent
+  expect(bar(null, 12, 'work', 'bundling').map(p => p.text).join('')).toBe('┄┄┄ bundling ┄┄┄┄')
   expect(nameColor('Some Channel')).toBe(nameColor('Some Channel'))
   expect(nameColor('')).toBe('text')
 })
@@ -153,7 +155,7 @@ test('alerts: done and failed only after a change, stalled whenever it starts', 
   expect(alertFor(row('rendering'), 'bundling')).toBe(undefined)
 })
 
-test('a command render with every frame is done, and leaves 2 hours after it finished', () => {
+test('a command render with every frame is done, shows when, and leaves 30 minutes after it finished', () => {
   const base = { id: 'film', title: 'A Film', channel: '' }
   const now = 1_800_000_000
   const all = { total: 100, done: 100, running: false, started: now - 3600, finished: now - 600 }
@@ -162,8 +164,11 @@ test('a command render with every frame is done, and leaves 2 hours after it fin
   expect(row?.fraction).toBe(1)
   // started to finished: 50 minutes
   expect(row?.elapsedSec).toBe(3000)
-  // finished more than 2 hours ago: gone, so a new session does not show an old render
-  expect(commandRow(base, { ...all, finished: now - 3 * 3600 }, [], now)).toBe(undefined)
+  // when it finished, for `done 12:40` on the row
+  expect(row?.finishedSec).toBe(now - 600)
+  expect(renderCells(row!, now * 1000, 0).map(c => c.map(p => p.text).join('')).join('  ')).toContain(`done ${hhmm((now - 600) * 1000, 0)}`)
+  // finished more than 30 minutes ago: gone, so the row does not keep showing an old render
+  expect(commandRow(base, { ...all, finished: now - 31 * 60 }, [], now)).toBe(undefined)
   // not all frames and nothing running: nothing to show
   expect(commandRow(base, { ...all, done: 50 }, [], now)).toBe(undefined)
   // not all frames and running: rendering
@@ -256,4 +261,13 @@ test('one row for the set: an overdue upload from publish-schedule comes before 
   await ui.press({ key: 'close-publish-schedule:up' })
   expect((await ui.find({ type: 'Box', key: 'render-progress:demo-123' }))?.text).toMatch(/^✕render  Predators.*3\/10c$/)
   await ui.unmount()
+})
+
+test('the finish time uses the speed over the last few minutes, once a minute of it has been watched', () => {
+  // 30 s watched: too little to trust
+  expect(recentRate([{ atSec: 0, done: 100 }, { atSec: 30, done: 160 }])).toBe(null)
+  // 2 minutes, 240 frames: 2 frames a second
+  expect(recentRate([{ atSec: 0, done: 100 }, { atSec: 60, done: 200 }, { atSec: 120, done: 340 }])).toBe(2)
+  // no frames added (a hard section, or stalled): no rate, so the whole-run speed is used instead
+  expect(recentRate([{ atSec: 0, done: 100 }, { atSec: 120, done: 100 }])).toBe(null)
 })

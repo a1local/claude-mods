@@ -101,7 +101,7 @@ Default `~/.claude-mods/schedule.json`: a JSON list (or an object with the list 
 
 Entries without a valid `at` or `title` are skipped. `/publishing done <n>` changes only the `done` field of the entry it names (found by its `at`, `channel` and `title`) and keeps the rest of the file as it is, rewritten with 2-space indents.
 
-A script can build the file from your own publishing records; run it again whenever they change, and carry over `done: true` from the old file so items marked done stay done.
+A script can build the file from your own publishing records. Name it in the `refreshCommand` setting and the mod runs it for you; have it carry over `done: true` from the old file so items marked done stay done.
 
 ## Settings
 
@@ -110,6 +110,7 @@ In the config menu, or under `pluginConfigs` in settings:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `scheduleFile` | `~/.claude-mods/schedule.json` (when left empty) | The schedule file. `~` means your home folder. |
+| `refreshCommand` | none | A shell command that rebuilds the schedule file from your own records, such as `python3 ~/bin/build-schedule.py`. It runs before the file is read, at most every 5 minutes and on every `/publishing`, so the schedule never goes stale. Have it write the file in one step (write a temp file, then rename), since every session runs it. |
 | `band` | `on` | `off` hides the lines above the prompt; `/publishing` still works. |
 
 ## License

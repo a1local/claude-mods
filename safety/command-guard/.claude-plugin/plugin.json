@@ -1,6 +1,6 @@
 {
   "name": "command-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Turns your \"never run X\" rules into a guard: a Bash command (or a Write/Edit) matching one of your patterns is refused, and Claude reads your reason and what to do instead.",
   "types": "./types/index.d.ts",
   "author": {

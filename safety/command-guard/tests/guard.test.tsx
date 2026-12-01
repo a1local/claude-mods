@@ -155,9 +155,10 @@ test('a custom rules file from the config', { options: { rulesFile: '/etc/guard.
 /** `/guard` typed at the prompt. */
 const RUN = { command: 'guard', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } } as const
 
-const ROW_PKILL = 'no-pkill       Bash   2×  Other sessions run jobs here. Stop your own process by PID…'
-const ROW_PUSH = 'no-force-push  Bash   0×  Never force-push. Push a new commit instead.'
-const ROW_ENV = 'no-env-writes  Write  0×  Secrets stay out of files Claude writes.'
+const ROW_HEAD = 'rule           tool   hits  why'
+const ROW_PKILL = 'no-pkill       Bash     2×  Other sessions run jobs here. Stop your own process by PID…'
+const ROW_PUSH = 'no-force-push  Bash     0×  Never force-push. Push a new commit instead.'
+const ROW_ENV = 'no-env-writes  Write    0×  Secrets stay out of files Claude writes.'
 
 test('/guard lists the rules and how often each fired', async ($, on) => {
   engine(on, { text: RULES, mtimeMs: 1 }, [])
@@ -168,6 +169,7 @@ test('/guard lists the rules and how often each fired', async ($, on) => {
   const out = await $.command.run(RUN)
   expect(out.text?.split('\n')).toEqual([
     'Command guard',
+    ROW_HEAD,
     ROW_PKILL,
     ROW_PUSH,
     ROW_ENV,
@@ -189,9 +191,10 @@ test('the /guard reply draws in the chat as rows, refusals in the warn tone', as
       props: { command: 'guard', args: '', text: out.text ?? '', isErrored: false },
     })
     expect((await ui.find({ type: 'Text', text: 'Command guard' }))?.props.bold).toBe(true)
-    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe(ROW_PKILL)
-    expect((await ui.find({ type: 'Box', key: 'row-1' }))?.text).toBe(ROW_PUSH)
-    expect((await ui.find({ type: 'Box', key: 'row-2' }))?.text).toBe(ROW_ENV)
+    expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe(ROW_HEAD)
+    expect((await ui.find({ type: 'Box', key: 'row-1' }))?.text).toBe(ROW_PKILL)
+    expect((await ui.find({ type: 'Box', key: 'row-2' }))?.text).toBe(ROW_PUSH)
+    expect((await ui.find({ type: 'Box', key: 'row-3' }))?.text).toBe(ROW_ENV)
     // the name bold, the tool dim; 2× bold in the warn tone, 0× dim
     const name = await ui.find({ type: 'Text', text: /^no-pkill/ })
     expect(name?.props.bold).toBe(true)
@@ -245,7 +248,7 @@ test('/guard with no rules file or a broken one says so in the footnote, in the 
 test('guardReply: a long reason is cut to 60 characters; an absolute path stays as given', () => {
   const loaded = parseRules(JSON.stringify([{ name: 'r', pattern: 'x', reason: 'a'.repeat(100) }]))
   const reply = guardReply(loaded, {}, '/etc/guard.json')
-  const row = reply.rows[0]?.map(p => p.text).join('') ?? ''
+  const row = reply.rows[1]?.map(p => p.text).join('') ?? ''
   expect(row.endsWith(`${'a'.repeat(59)}…`)).toBe(true)
   expect(reply.foot).toBe('1 rule · 0 refusals this session · rules file /etc/guard.json')
 })

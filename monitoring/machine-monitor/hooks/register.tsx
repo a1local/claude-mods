@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { align, bar, hhmm, label, num as numPiece, parseOffset, recall, remember, replyBox, status, title } from './look'
-import type { Reply, Row, Tone } from './look'
+import type { Piece, Reply, Row, Tone } from './look'
 
 // How often the status line is refreshed, and how often the (slow) temp folder sizes are measured.
 const STATUS_MS = 5000
@@ -138,6 +138,8 @@ export type Snapshot = {
   swap?: { usedGb: number; totalGb: number }
   disks: Disk[]
   tempGb?: number
+  /** The programs using the most CPU now. */
+  busiest?: Busy[]
   loadLimit: number
   freeGbWarn: number
   tempGbWarn: number
@@ -194,12 +196,22 @@ export const machineReply = (m: Snapshot): Reply => {
     [numPiece(pctText(x.fraction).padStart(wPct), x.tone)],
     ...(x.detail ? [[label(x.detail)]] : []),
   ])
+  const lines = align(rows)
+  // what is using the machine, under the measures and lined up with their bars
+  if (m.busiest && m.busiest.length > 0) {
+    const wName = Math.max(...measures.map(x => x.name.length), 'busiest'.length)
+    lines.push([
+      title('busiest'.padEnd(wName)),
+      { text: '  ' },
+      ...m.busiest.flatMap((b, i): Piece[] => [...(i > 0 ? [label(' · ')] : []), { text: `${b.name} ` }, numPiece(b.cores.toFixed(1), toneOf(b.cores / (m.cpus ?? m.loadLimit)))]),
+      label(' cores'),
+    ])
+  }
   const foot = [
-    `limit ${m.loadLimit}`,
-    'heavy jobs held back above it',
+    `heavy jobs wait above load ${m.loadLimit}`,
     m.at === undefined ? 'not measured yet' : `updated ${hhmm(m.at, m.offsetMin)}`,
   ].join(' · ')
-  return { title: 'Machine', rows: align(rows), foot, empty: 'Nothing could be measured.' }
+  return { title: 'Machine', rows: lines, foot, empty: 'Nothing could be measured.' }
 }
 
 // --- the load guard --------------------------------------------------------------------------
@@ -256,8 +268,27 @@ export const isHeavy = (command: string, patterns: readonly string[]): boolean =
   })
 }
 
-export const denyText = (load: number, limit: number) =>
-  `Machine load is ${Math.round(load)} (limit ${limit}). Wait a few minutes and retry; check with uptime.`
+/** A program and the cores it is using now, every process of that name added up. */
+export type Busy = { name: string; cores: number }
+
+/** `ps -Axo pcpu=,comm=`: the `n` programs using the most CPU (0.3 cores and up), busiest first. */
+export const parseBusy = (text: string | undefined, n = 3): Busy[] => {
+  const by = new Map<string, number>()
+  for (const line of (text ?? '').split('\n')) {
+    const m = /^\s*([\d.]+)\s+(.+?)\s*$/.exec(line)
+    if (!m) continue
+    const name = (m[2] as string).split('/').pop() || (m[2] as string)
+    by.set(name, (by.get(name) ?? 0) + Number(m[1]) / 100)
+  }
+  return [...by].map(([name, cores]) => ({ name, cores })).filter(b => b.cores >= 0.3).sort((a, b) => b.cores - a.cores).slice(0, n)
+}
+
+const busyText = (b: Busy) => `${b.name} (${b.cores.toFixed(1)} cores)`
+
+/** Why a heavy job was held back: the load, what is using the machine, and what to do. */
+export const denyText = (load: number, limit: number, busy: readonly Busy[] = []) =>
+  `Machine load is ${Math.round(load)} (limit ${limit})${busy.length > 0 ? `, mostly ${busy.slice(0, 2).map(busyText).join(' and ')}` : ''}. `
+  + 'Retry when it drops; /machine shows what is running.'
 
 // --- temp folders ----------------------------------------------------------------------------
 
@@ -422,6 +453,7 @@ const showMachine = async ($: EngineInterface, s: State) => {
       swap: last?.swap,
       disks: last?.disks ?? [],
       tempGb: s.tempGb,
+      busiest: parseBusy(await run($, ['ps', '-Axo', 'pcpu=,comm='], 3000)),
       loadLimit: s.loadLimit,
       freeGbWarn: s.freeGbWarn,
       tempGbWarn: s.tempGbWarn,
@@ -446,7 +478,8 @@ const start = async ($: EngineInterface, s: State) => {
 const judge = async ($: EngineInterface, s: State, command: string): Promise<string | undefined> => {
   if (!isHeavy(command, s.config.heavyPatterns)) return undefined
   const load = parseLoad(await run($, ['sysctl', '-n', 'vm.loadavg'], 3000))
-  return load !== undefined && load > s.loadLimit ? denyText(load, s.loadLimit) : undefined
+  if (load === undefined || load <= s.loadLimit) return undefined
+  return denyText(load, s.loadLimit, parseBusy(await run($, ['ps', '-Axo', 'pcpu=,comm='], 3000)))
 }
 
 export const register: Register = (on, options) => {

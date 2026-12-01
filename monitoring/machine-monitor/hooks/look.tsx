@@ -65,27 +65,35 @@ export const parseOffset = (z: string): number => {
 export const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
 /**
- * The bar: `[####------]`, filled in `tone`, the empty part dim. With `inside`, that text is written in
- * the bar's middle (`[###54%----]`); with no fraction the bar is all dashes, `inside` across it.
+ * The bar: a line, the done part bold in `tone` and the rest a faint lighter line (`━━━━━━────`). With `inside`, that
+ * text follows the bar, right-aligned in four cells (` 54%`), so bars and percents line up down a
+ * column. With no fraction there is nothing to measure: `inside` (the stage) sits on a dotted line of
+ * the same width (`┄┄ bundling ┄┄`).
  */
 export const bar = (fraction: number | null, width = 10, tone: Tone = 'work', inside?: string): Cell => {
-  const w = Math.max((inside?.length ?? 0) + 2, width)
-  const filled = fraction === null ? 0 : Math.round(Math.min(1, Math.max(0, fraction)) * w)
-  const at = inside ? Math.floor((w - inside.length) / 2) : w
-  const kind = (i: number) => (inside && i >= at && i < at + inside.length ? 'in' : i < filled ? 'fill' : 'empty')
-  const out: Piece[] = [{ text: '[', dim: true }]
-  for (let i = 0; i < w; ) {
-    let j = i
-    while (j < w && kind(j) === kind(i)) j += 1
-    const k = kind(i)
-    out.push(k === 'in'
-      ? { text: (inside ?? '').slice(i - at, j - at), bold: true }
-      : { text: (k === 'fill' ? '#' : '-').repeat(j - i), color: k === 'fill' ? TONE[tone] : TONE.track, dim: k === 'empty' && fraction === null })
-    i = j
+  if (fraction === null) {
+    const text = inside ? ` ${inside} ` : ''
+    const w = Math.max(text.length + 2, width + (inside ? 5 : 0))
+    const left = Math.floor((w - text.length) / 2)
+    return [
+      { text: '┄'.repeat(left), color: TONE.track },
+      ...(text ? [{ text, dim: true }] : []),
+      { text: '┄'.repeat(w - left - text.length), color: TONE.track },
+    ]
   }
-  out.push({ text: ']', dim: true })
+  const f = Math.min(1, Math.max(0, fraction))
+  // any progress at all shows one cell, so a start never looks like nothing
+  const filled = f > 0 ? Math.max(1, Math.round(f * width)) : 0
+  const out: Piece[] = []
+  if (filled > 0) out.push({ text: '━'.repeat(filled), color: TONE[tone], bold: true })
+  // a lighter line for the rest, so the bar still reads as plain text (what a transcript and Claude see)
+  if (filled < width) out.push({ text: '─'.repeat(width - filled), color: TONE.track })
+  if (inside) out.push({ text: ` ${inside.padStart(4)}`, bold: true })
   return out
 }
+
+/** A table's heading row: dim column names, lined up with the rows by `align`. */
+export const heading = (...names: string[]): Row => names.map(n => [label(n)])
 
 // --- layout ------------------------------------------------------------------------------------
 

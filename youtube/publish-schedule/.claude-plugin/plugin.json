@@ -1,6 +1,6 @@
 {
   "name": "publish-schedule",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "/publishing answers in the chat with today's and tomorrow's films and Shorts from a schedule file, with done, due-soon and overdue marks; /publishing done <n> marks an item done; items due within the hour or overdue show above the prompt, one line each.",
   "types": "./types/index.d.ts",
   "author": {
@@ -23,6 +23,12 @@
         "off"
       ],
       "default": "on"
+    },
+    "refreshCommand": {
+      "type": "string",
+      "title": "Refresh command",
+      "description": "Optional shell command that rebuilds the schedule file from your own publishing records. Run before the file is read, at most every 5 minutes and on every /publishing, so the schedule never goes stale. Empty: the file is read as it is",
+      "default": ""
     }
   }
 }

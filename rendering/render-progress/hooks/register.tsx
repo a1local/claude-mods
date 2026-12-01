@@ -10,7 +10,10 @@ import type { DeckItem, Piece, Reply, Row, Tone } from './look'
 const POLL_MS = 3000
 const COMMAND_EVERY_MS = 15000 // a `kind=command` render's command runs at most this often
 const STALL_SEC = 15 * 60 // no log written for this long while rendering
-const KEEP_DONE_SEC = 2 * 60 * 60 // a finished render stays this long, unless hidden
+const KEEP_DONE_SEC = 30 * 60 // a finished render stays this long, unless closed
+const KEEP_FAILED_SEC = 2 * 60 * 60 // a failed one stays longer: it wants looking at
+const RATE_WINDOW_SEC = 5 * 60 // the finish time comes from the speed over this long
+const RATE_MIN_SEC = 60 // ...once this much of it has been watched
 const IGNORE_OLDER_SEC = 2 * 24 * 60 * 60
 
 const rows = atom({ plugin: 'render-progress', key: 'rows' } as const, [])
@@ -50,6 +53,18 @@ const readTail = async ($: EngineInterface, path: string, bytes: number) => {
 }
 
 type Base = Pick<RenderRow, 'id' | 'title' | 'channel' | 'color'>
+
+type Sample = { atSec: number; done: number }
+/** Frames seen per render over the last RATE_WINDOW_SEC, kept between polls. */
+const frameSamples = new Map<string, Sample[]>()
+
+/** Frames per second over the samples, or null until RATE_MIN_SEC of rising frames has been watched. */
+export const recentRate = (samples: readonly Sample[]): number | null => {
+  const first = samples[0]
+  const last = samples[samples.length - 1]
+  if (!first || !last || last.atSec - first.atSec < RATE_MIN_SEC || last.done <= first.done) return null
+  return (last.done - first.done) / (last.atSec - first.atSec)
+}
 
 /**
  * `kind=remotion` (a work dir holding `status` and `part*.log` from `remotion render`, logged without
@@ -98,17 +113,27 @@ const workDirRow = async ($: EngineInterface, base: Base, reg: Record<string, st
     stage = has(/^video ok/) ? 'joining' : has(/^site /) ? 'rendering' : (await $.fs.exists(`${work}/site.log`)) ? 'uploading' : 'bundling'
   }
   if ((stage === 'rendering' || stage === 'joining') && lastWrite > 0 && nowSec - lastWrite / 1000 > STALL_SEC) stage = 'stalled'
-  if ((stage === 'done' || stage === 'failed') && nowSec - status.mtimeMs / 1000 > KEEP_DONE_SEC) return undefined
+  const endedAgo = nowSec - status.mtimeMs / 1000
+  if ((stage === 'done' && endedAgo > KEEP_DONE_SEC) || (stage === 'failed' && endedAgo > KEEP_FAILED_SEC)) return undefined
 
   const fraction = kind === 'remotion' && framesTotal > 0 && stage !== 'bundling'
     ? Math.min(1, framesDone / framesTotal)
     : stage === 'done' ? 1 : null
   const elapsedSec = nowSec - start
-  const leftSec = fraction !== null && fraction > 0.02 && fraction < 1 && stage === 'rendering'
-    ? (elapsedSec * (1 - fraction)) / fraction // includes bundling; good enough for a rate
-    : null
+  // the finish time: from the speed over the last few minutes once enough has been watched (a render
+  // speeds up and slows down by section), else from the whole run so far (which includes bundling)
+  let leftSec: number | null = null
+  if (fraction !== null && fraction < 1 && stage === 'rendering') {
+    const samples = [...(frameSamples.get(base.id) ?? []), { atSec: nowSec, done: framesDone }].filter(x => nowSec - x.atSec <= RATE_WINDOW_SEC)
+    frameSamples.set(base.id, samples)
+    const perSec = recentRate(samples)
+    leftSec = perSec !== null ? (framesTotal - framesDone) / perSec
+      : fraction > 0.02 ? (elapsedSec * (1 - fraction)) / fraction
+      : null
+  } else frameSamples.delete(base.id)
   return {
     ...base, kind, stage, fraction, framesDone, framesTotal, leftSec,
+    finishedSec: stage === 'done' || stage === 'failed' ? status.mtimeMs / 1000 : undefined,
     elapsedSec: stage === 'done' || stage === 'failed' ? status.mtimeMs / 1000 - start : elapsedSec,
   }
 }
@@ -119,7 +144,6 @@ const workDirRow = async ($: EngineInterface, base: Base, reg: Record<string, st
  * Shown while `running`; the time left comes from how fast `done` rose over the last 10 minutes.
  */
 type CommandData = { total: number; done: number; running: boolean; started?: number | null; finished?: number | null; pids?: number[] }
-type Sample = { atSec: number; done: number }
 const commandCache = new Map<string, { at: number; data: CommandData | undefined; samples: Sample[]; doneAt?: number }>()
 
 export const commandRow = (base: Base, data: CommandData, samples: Sample[], nowSec: number, doneAtSec?: number): RenderRow | undefined => {
@@ -132,7 +156,7 @@ export const commandRow = (base: Base, data: CommandData, samples: Sample[], now
     if (nowSec - at > KEEP_DONE_SEC) return undefined
     return {
       ...base, kind: 'command', stage: 'done', fraction: 1, framesDone: data.total, framesTotal: data.total,
-      elapsedSec: elapsedSec(at), leftSec: null,
+      elapsedSec: elapsedSec(at), leftSec: null, finishedSec: at,
     }
   }
   if (!data.running) return undefined
@@ -361,8 +385,8 @@ const STAGE_TEXT: Record<RenderRow['stage'], string> = {
 }
 
 /**
- * One render as the set's cells, most to least important: title (in its channel's colour), the bar with
- * the percent inside, the finish time, frames, cores. See STYLE/STYLE.md.
+ * One render as the set's cells, most to least important: title (in its channel's colour), the bar and
+ * its percent, the finish time, frames, cores. See STYLE/STYLE.md.
  */
 export const renderCells = (r: RenderRow, nowMs: number, offsetMin: number, cpus = 0): Row => {
   const isDone = r.stage === 'done'
@@ -371,13 +395,13 @@ export const renderCells = (r: RenderRow, nowMs: number, offsetMin: number, cpus
   const name = r.title || r.id
   const tone: Tone = isDone ? 'good' : isBad ? 'bad' : 'work'
   const when = r.kind === 'detected' ? label(`running ${clock(r.elapsedSec)}`)
-    : isDone ? toned(r.elapsedSec > 0 ? `done ${clock(r.elapsedSec)}` : 'done', 'good')
+    : isDone ? toned(typeof r.finishedSec === 'number' ? `done ${hhmm(r.finishedSec * 1000, offsetMin)}` : 'done', 'good')
     : r.stage === 'failed' ? toned(`FAILED ${clock(r.elapsedSec ?? 0)}`, 'bad', true)
     : r.stage === 'stalled' ? toned('stalled', 'bad', true)
     : toned(`ETA:${typeof r.leftSec === 'number' ? hhmm(nowMs + r.leftSec * 1000, offsetMin) : '--:--'}`, 'info')
   const cells: Row = [
     [title(cut(name, 26), r.color || nameColor(r.channel || name))],
-    bar(fraction, 16, tone, fraction === null ? STAGE_TEXT[r.stage] : `${Math.floor(fraction * 100)}%`),
+    bar(fraction, 10, tone, fraction === null ? STAGE_TEXT[r.stage] : `${Math.floor(fraction * 100)}%`),
     [when],
   ]
   if (r.framesTotal > 0 && fraction !== null) cells.push([label(`${short(isDone ? r.framesTotal : r.framesDone)}/${short(r.framesTotal)}`)])

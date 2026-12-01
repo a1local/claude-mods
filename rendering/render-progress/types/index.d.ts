@@ -16,6 +16,8 @@ export type RenderRow = {
   elapsedSec: number
   /** Seconds left, estimated from the rate so far; null when unknown. */
   leftSec: number | null
+  /** When it finished or failed, epoch seconds: a done render shows `done 12:40` and leaves 30 minutes later. */
+  finishedSec?: number
   /** CPU cores the render's processes are using now (ps %CPU / 100); null when unknown. */
   cores?: number | null
 }

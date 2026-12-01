@@ -8,16 +8,17 @@ A status line under the prompt, refreshed when a session starts and every 30 min
 Animal Facts 412/1k subs · 18.2k views │ Space Facts 38/1k subs · 950 views
 ```
 
-And a `/channel-stats` command that answers in the chat with one row per channel (subscribers, a bar to 1,000, views, videos), with the change since the latest earlier day it kept (normally yesterday):
+And a `/channel-stats` command that answers in the chat with one row per channel (subscribers, a bar to 1,000, views), with the change since the latest earlier day it kept (normally yesterday):
 
 ```
-Channel            Subs  to 1k            Views  Videos
-Animal Facts  412 (+12)    588  18,234 (+1,234)  9 (+1)
-Space Facts          38    962              950       2
+channel       subs     to 1,000         views
+Animal Facts  412 +12  ━━━━──────  41%  18.2k +1,234
+Space Facts    38      ━─────────   3%    950
 ```
 
-- **Subs**: subscribers, out of the 1,000 the Partner Program needs, and how many are still to go.
-- **Views**: lifetime public views. **Videos**: public videos.
+- **subs**: subscribers, with the day's change in green or red.
+- **to 1,000**: how far along to the 1,000 subscribers the Partner Program needs; green once reached.
+- **views**: lifetime public views, with the day's change.
 - The mod keeps each day's latest numbers (in its own store, 40 days) for the change column. The first day there is nothing to compare with yet.
 - If a refresh fails (no network, quota used up, a bad key), the last good numbers stay on screen and `/channel-stats` says what went wrong.
 

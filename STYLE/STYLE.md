@@ -35,11 +35,15 @@ Theme keys, so they follow the light and dark themes:
 | bad | `error` | Failed, over a limit, overdue, a fall |
 | info | `suggestion` | A time to come: an ETA, a scheduled slot |
 
-Names (channels, projects) get a steady colour of their own from `nameColor`, unless a config sets one. Titles and numbers are bold; labels (`subs`, `views`, `to go`) are dim.
+Names (channels, projects) get a steady colour of their own from `nameColor`, unless a config sets one. Titles and numbers are bold; labels and a table's column names (`subs`, `views`) are dim.
 
 ## Bars
 
-`[####------]`, 10 cells by default. The filled part is in the tone's colour and the empty part is dim. A percent can sit inside the bar (`[###54%----]`). With no fraction to show, the stage is written across a dashed bar (`[--bundling--]`).
+`━━━━━━────  54%`: a line, 10 cells by default. The done part is heavy and in the tone's colour, the rest a faint lighter line, so it still reads as plain text. The percent follows the bar, right-aligned so bars and percents line up down a column. Any progress at all shows one cell. With no fraction to show, the stage is written on a dotted line of the same width (`┄┄ bundling ┄┄┄`).
+
+## Tables
+
+A reply with columns starts with a dim row of column names (`heading(...)`), lined up with the rows. One fact per column, and only the columns worth a glance: less is more.
 
 ## Numbers and times
 

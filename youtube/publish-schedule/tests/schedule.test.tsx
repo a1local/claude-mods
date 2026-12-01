@@ -46,12 +46,15 @@ const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isS
 
 /** The engine beneath the mod: a clock, `date +%z`, HOME, and the schedule file in memory. */
 const engine = (on: On, items: unknown[] | null, nowMs = NOW) => {
-  const disk = { text: JSON.stringify(items, null, 2), writes: 0 }
+  const disk = { text: JSON.stringify(items, null, 2), writes: 0, shells: [] as string[] }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'publishing' } }))
   on('clock.now', () => ({ value: nowMs }))
   on('clock.every', () => ({ value: undefined }))
-  on('process.run', (_, e) => (e.argv[0] === 'date' ? ran('+0800\n') : e.argv[0] === 'printenv' ? ran(`${HOME}\n`) : ran('')))
+  on('process.run', (_, e) => {
+    if (e.argv[0] === 'sh') disk.shells.push(e.argv.join(' '))
+    return e.argv[0] === 'date' ? ran('+0800\n') : e.argv[0] === 'printenv' ? ran(`${HOME}\n`) : ran('')
+  })
   on('fs.read', (_, e) => {
     if (e.path !== FILE || items === null) throw new Error('ENOENT')
     return { value: disk.text }
@@ -224,4 +227,12 @@ test('times, spans and statuses', () => {
   expect(statusOf(auto[0]!, NOW)).toBe('soon')
   expect(bandRows(auto, NOW, OFFSET)).toEqual([])
   expect(scheduleReply([], NOW, OFFSET, NOW).empty).toBe('Nothing to publish today or tomorrow.')
+})
+
+test('a refresh command rebuilds the schedule before it is read: at the start, and again on /publishing', { options: { refreshCommand: 'build-my-schedule' } }, async ($, on) => {
+  const disk = engine(on, ITEMS)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(disk.shells).toEqual(['sh -c build-my-schedule'])
+  await $.command.run(run())
+  expect(disk.shells.length).toBe(2)
 })
