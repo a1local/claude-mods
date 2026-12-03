@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { crossing, denyText, isHeavy, machineReply, parseBusy, parseDf, parseDisk, parseGpu, parseSwap, statusText, toneOf, unexpandHome } from '../hooks/register'
+import { crossing, denyText, isHeavy, machineReply, parseBusy, parseDf, parseDisk, parseGpu, parseSwap, statusText, toneOf, unexpandHome, autoLoadLimit } from '../hooks/register'
 
 const HOME = '/home/demo'
 const CONFIG = `${HOME}/.claude-mods/machine-monitor.json`
@@ -70,7 +70,7 @@ test('the guard refuses a heavy command while the load is over the limit', async
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const res = await $.tool.call({ tool: 'Bash', command: 'npx remotion render src/index.ts Film out.mp4' })
-  expect(res.deny).toBe('Machine load is 34 (limit 20). Retry when it drops; /machine shows what is running.')
+  expect(res.deny).toBe('Machine load is 34 (limit 30). Retry when it drops; /machine shows what is running.')
   expect(ranCommand).toBe(false)
 })
 
@@ -84,6 +84,12 @@ test('the guard lets a heavy command through under the limit', async ($, on) => 
   const res = await $.tool.call({ tool: 'Bash', command: 'ffmpeg -i in.mov out.mp4' })
   expect(res.deny).toBe(undefined)
   expect(ranCommand).toBe(true)
+})
+
+test('with no limit set, it is 3 per core', () => {
+  expect(autoLoadLimit(18)).toBe(54)
+  expect(autoLoadLimit(10)).toBe(30)
+  expect(autoLoadLimit(undefined)).toBe(20)
 })
 
 test('the guard honours the configured limit', { options: { loadLimit: 40 } }, async ($, on) => {
@@ -132,7 +138,7 @@ test('heavy patterns come from the config file', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'ffmpeg -i a b' })
   const res = await $.tool.call({ tool: 'Bash', command: 'make video' })
   expect(calls).toBe(1)
-  expect(res.deny).toBe('Machine load is 50 (limit 20). Retry when it drops; /machine shows what is running.')
+  expect(res.deny).toBe('Machine load is 50 (limit 30). Retry when it drops; /machine shows what is running.')
 })
 
 test('low disk and big temp folders warn once per crossing', async ($, on) => {
@@ -192,7 +198,7 @@ test('/machine answers one row per measure with a bar against its limit', async 
     'GPU     ━━━━━━━━━━  100%',
     'swap    ━━━━━━━━──   80%  4.8 of 6.0 GB',
     'disk ~  ━━━━━━━━━─   91%  41 GB free of 460 GB',
-    'heavy jobs wait above load 20 · updated 21:45',
+    'heavy jobs wait above load 30 · updated 21:45',
   ])
 })
 
@@ -236,9 +242,9 @@ test('the /machine reply draws in the chat as rows coloured by tone, on terminal
     expect((await ui.find({ type: 'Box', key: 'row-0' }))?.text).toBe('load    ━━━━━━━━━━  160%  16.0 of 10 cores')
     expect((await ui.find({ type: 'Box', key: 'row-3' }))?.text).toBe('disk ~  ━━━━━━━━━━   98%  10 GB free of 460 GB')
     expect((await ui.find({ type: 'Box', key: 'row-4' }))?.text).toBe('temp    ━━━━━━━━━━  150%  30.0 of 20 GB')
-    expect((await ui.find({ type: 'Box', key: 'foot' }))?.text).toBe('heavy jobs wait above load 20 · updated 21:45')
-    // load 16 of the limit 20 is close to it: warn; GPU full: warn; 10 GB free under the 20 GB warning: bad
-    expect((await ui.find({ type: 'Text', text: '160%' }))?.props.color).toBe('warning')
+    expect((await ui.find({ type: 'Box', key: 'foot' }))?.text).toBe('heavy jobs wait above load 30 · updated 21:45')
+    // load 16 of the limit 30 (3 per core on 10 cores) is well under it: good; GPU full: warn; 10 GB free under the 20 GB warning: bad
+    expect((await ui.find({ type: 'Text', text: '160%' }))?.props.color).toBe('success')
     expect((await ui.find({ type: 'Text', text: ' 98%' }))?.props.color).toBe('error')
     expect((await ui.find({ type: 'Text', text: '150%' }))?.props.color).toBe('error')
     expect((await ui.find({ type: 'Text', text: /^load/ }))?.props.mono).toBe(true)

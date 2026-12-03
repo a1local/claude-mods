@@ -1,6 +1,6 @@
 {
   "name": "machine-monitor",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A status line with CPU load, GPU use, swap and free disk, and a /machine command showing each against its limit; refuses heavy Bash jobs (renders, ffmpeg, Blender) while the machine is overloaded; warns when disk runs low or temp folders grow.",
   "author": {
     "name": "A1 Local"
@@ -10,8 +10,8 @@
     "loadLimit": {
       "type": "number",
       "title": "Load limit",
-      "description": "Heavy Bash jobs are refused while the 1-minute load average is over this. Default 20",
-      "default": 20
+      "description": "Heavy Bash jobs are refused while the 1-minute load average is over this. 0 (the default) means 3 per CPU core, so it follows the computer: 54 on 18 cores",
+      "default": 0
     },
     "freeGbWarn": {
       "type": "number",

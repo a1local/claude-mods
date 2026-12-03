@@ -474,11 +474,15 @@ const showMachine = async ($: EngineInterface, s: State) => {
   }
 }
 
+/** The load limit when none is set: 3 per CPU core (54 on 18 cores, 30 on 10), or 20 when the count is unknown. */
+export const autoLoadLimit = (cpus: number | undefined): number => (cpus && cpus > 0 ? cpus * 3 : 20)
+
 const start = async ($: EngineInterface, s: State) => {
   await $.command.register({ name: 'machine', description: 'Machine load, GPU, swap, free disk and temp folders against their limits' })
     .catch(() => undefined)
   s.home = (await run($, ['printenv', 'HOME']))?.trim() ?? ''
   s.cpus = Number((await run($, ['getconf', '_NPROCESSORS_ONLN']))?.trim()) || undefined
+  if (!(s.loadLimit > 0)) s.loadLimit = autoLoadLimit(s.cpus)
   s.offsetMin = parseOffset((await run($, ['date', '+%z'])) ?? '')
   await loadConfig($, s)
   await poll($, s)
@@ -495,7 +499,8 @@ const judge = async ($: EngineInterface, s: State, command: string): Promise<str
 
 export const register: Register = (on, options) => {
   const s: State = {
-    loadLimit: num(options.loadLimit, 20),
+    // 0 (the default) means 3 per CPU core, worked out at start, so a new computer needs no retuning
+    loadLimit: num(options.loadLimit, 0),
     freeGbWarn: num(options.freeGbWarn, 20),
     tempGbWarn: num(options.tempGbWarn, 20),
     configPath: typeof options.configFile === 'string' && options.configFile.trim() !== ''

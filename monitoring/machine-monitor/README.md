@@ -76,7 +76,7 @@ Set these in the mod's settings (the `/plugin` menu, or `pluginConfigs` in setti
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `loadLimit` | `20` | Heavy Bash jobs are refused while the 1-minute load average is over this |
+| `loadLimit` | `0` (3 per core) | Heavy Bash jobs are refused while the 1-minute load average is over this. Left at 0 it is 3 per CPU core, read at start, so it follows the computer (54 on 18 cores, 30 on 10) |
 | `freeGbWarn` | `20` | Warn when a watched path has less free space than this, in GB |
 | `tempGbWarn` | `20` | Warn when the temp folders add up to more than this, in GB |
 | `configFile` | `~/.claude-mods/machine-monitor.json` | The JSON file holding the lists below |
