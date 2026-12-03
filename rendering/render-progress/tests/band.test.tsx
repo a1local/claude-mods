@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { alertFor, commandRow, deckOf, detectRenders, parseEtime, parsePs, recentRate, renderCells, treeOf } from '../hooks/register'
+import { alertFor, busyJobs, commandRow, deckOf, detectRenders, jobName, parseEtime, parsePs, recentRate, renderCells, treeOf } from '../hooks/register'
 import { bar, fit, hhmm, nameColor, short } from '../hooks/look'
 
 const HOME = '/home/demo'
@@ -285,4 +285,29 @@ test('a line too long for the band shortens its title, never its numbers', () =>
   const pieces = [{ text: 'ffmpeg → a-very-long-output-file-name-v1b.mp4', bold: true }, { text: '  ' }, { text: 'running 09:50' }, { text: '  ' }, { text: '5/10c' }]
   expect(fit(pieces, 44).map(p => p.text).join('')).toBe('ffmpeg → a-very-long-…  running 09:50  5/10c')
   expect(fit(pieces, 200)).toBe(pieces)
+})
+
+test('any other job keeping 3+ cores busy for a minute is spotted, named by its script', () => {
+  // a Python frame renderer: uv run → the script → 10 multiprocessing workers, each a full core
+  const worker = (pid: number) =>
+    `  ${pid}   700  97.0 01:07 /home/demo/.cache/uv/env/bin/python -B -c from multiprocessing.spawn import spawn_main; spawn_main(tracker_fd=7) --multiprocessing-fork\n`
+  const PS = parsePs(
+    '  600     1   0.0 01:55 uv run -q --with numpy python ep07/proof/motion.py /tmp/m07\n' +
+    '  700   600   2.0 01:55 /home/demo/.cache/uv/env/bin/python ep07/proof/motion.py /tmp/m07\n' +
+    Array.from({ length: 10 }, (_, i) => worker(701 + i)).join('') +
+    // busy, but never a render: the window server, a desktop app, a Windows program under Wine
+    '  425     1  40.0 4:54:32 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon\n' +
+    '  900     1 320.0 3:02:57 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper\n' +
+    '  950     1 300.0 1:00:00 C:\\Program Files\\Games\\Launcher.exe\n' +
+    // busy but only 30 s old: not yet
+    '  980     1 400.0 00:30 node build.mjs\n',
+  )
+  const rows = detectRenders(PS, new Set())
+  expect(rows.map(r => r.id)).toEqual(['detected-busy-700'])
+  expect(rows[0]?.title).toBe('proof/motion.py')
+  expect(rows[0]?.channel).toBe('python')
+  expect(Math.round((rows[0]?.cores ?? 0) * 10) / 10).toBe(9.7)
+  // a job inside a registered render is not shown twice
+  expect(busyJobs(PS, treeOf(PS, [600]))).toEqual([])
+  expect([jobName('python3 -u render.py --out x'), jobName('/opt/bin/cargo build --release')]).toEqual(['render.py', 'cargo'])
 })

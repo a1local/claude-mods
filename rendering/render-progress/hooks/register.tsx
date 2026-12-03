@@ -277,6 +277,58 @@ export const detectRenders = (procs: Proc[], covered: Set<number>, minFfmpegSec 
       cores: coresOf(procs, [x.pid]),
     })
   }
+  // last, any other job keeping several cores busy for over a minute (a Python or Node frame renderer,
+  // a build): its processes grouped under the job that started them, desktop apps and the system left out
+  for (const r of out) for (const pid of treeOf(procs, [Number(r.id.replace('detected-', ''))])) taken.add(pid)
+  out.push(...busyJobs(procs, taken, minFfmpegSec))
+  return out
+}
+
+/** A command's program: `python3.12`, `node`, `bash` (path stripped). */
+const programOf = (args: string) => base(args.split(/\s+/)[0] ?? '')
+/** Desktop apps, macOS itself and Windows programs (Wine): busy at times, never a render. */
+const NOT_A_JOB = /\.app\/|\/Library\/|^\/(?:System|usr\/libexec|usr\/sbin|sbin)\/|^[A-Za-z]:[\\/]|\.exe(?:\s|$)/i
+
+/** The job a process belongs to: up through parents running the same program (worker → the script that spawned it). */
+const jobRoot = (byPid: Map<number, Proc>, x: Proc, taken: Set<number>): Proc => {
+  let at = x
+  for (let i = 0; i < 20; i++) {
+    const up = byPid.get(at.ppid)
+    if (!up || taken.has(up.pid) || programOf(up.args) !== programOf(at.args)) break
+    at = up
+  }
+  return at
+}
+
+/** The script a job runs (`proof/motion.py`), else its program. */
+export const jobName = (args: string): string => {
+  const words = args.split(/\s+/).slice(1).filter(w => w && !w.startsWith('-'))
+  const script = words.find(w => /\.(?:py|js|mjs|cjs|ts|sh|rb|pl|jl|R)$/.test(w))
+  return script ? script.split('/').slice(-2).join('/') : programOf(args)
+}
+
+/**
+ * Jobs no other pass names that keep `minCores` or more busy and have run `minSec` or longer: one row
+ * each, titled with the script it runs. `id` is `detected-busy-<pid of the job>`.
+ */
+export const busyJobs = (procs: Proc[], taken: Set<number>, minSec = 60, minCores = 3): RenderRow[] => {
+  const byPid = new Map(procs.map(x => [x.pid, x]))
+  const jobs = new Map<number, Proc>()
+  for (const x of procs) {
+    if (taken.has(x.pid) || x.cpu < 20 || NOT_A_JOB.test(x.args)) continue
+    const root = jobRoot(byPid, x, taken)
+    if (!NOT_A_JOB.test(root.args)) jobs.set(root.pid, root)
+  }
+  const out: RenderRow[] = []
+  for (const root of jobs.values()) {
+    const cores = coresOf(procs.filter(x => !taken.has(x.pid)), [root.pid]) ?? 0
+    if (root.etimeSec < minSec || cores < minCores) continue
+    out.push({
+      id: `detected-busy-${root.pid}`, kind: 'detected', channel: programOf(root.args).replace(/[\d.]+$/, ''),
+      title: jobName(root.args), stage: 'rendering', fraction: null, framesDone: 0, framesTotal: 0,
+      elapsedSec: root.etimeSec, leftSec: null, cores,
+    })
+  }
   return out
 }
 
@@ -317,6 +369,35 @@ export const alertFor = (r: RenderRow, before: RenderRow['stage'] | undefined): 
 const lastStage = new Map<string, RenderRow['stage']>()
 let seeded = false
 
+/** The repository a folder is in (the nearest one holding `.git`), by folder name; '' for none. */
+const projectCache = new Map<string, string>()
+async function repoOf($: EngineInterface, folder: string): Promise<string> {
+  const hit = projectCache.get(folder)
+  if (hit !== undefined) return hit
+  let found = ''
+  const parts = folder.split('/').filter(Boolean)
+  for (let n = parts.length; n > 1 && !found; n--) {
+    const at = `/${parts.slice(0, n).join('/')}`
+    if (await $.fs.exists(`${at}/.git`).catch(() => false)) found = parts[n - 1] ?? ''
+  }
+  projectCache.set(folder, found)
+  return found
+}
+
+/** Busy jobs get the project they run in (the repository of their working folder) before their title. */
+async function named($: EngineInterface, rows: RenderRow[]): Promise<RenderRow[]> {
+  const out: RenderRow[] = []
+  for (const r of rows) {
+    const pid = /^detected-busy-(\d+)$/.exec(r.id)?.[1]
+    if (!pid) { out.push(r); continue }
+    const cwd = await $.process.run(['lsof', '-a', '-d', 'cwd', '-p', pid, '-Fn'])
+      .then(x => /^n(.+)$/m.exec(x.stdout)?.[1] ?? '').catch(() => '')
+    const project = cwd ? await repoOf($, cwd) : ''
+    out.push(project ? { ...r, channel: project, title: `${project}: ${r.title}` } : r)
+  }
+  return out
+}
+
 const poll = async ($: EngineInterface, dir: string, alerts = true, detect = true) => {
   const entries = await $.fs.list(dir).catch(() => [])
   const nowMs = await $.clock.now()
@@ -343,7 +424,7 @@ const poll = async ($: EngineInterface, dir: string, alerts = true, detect = tru
   }
   found.sort((x, y) => x.id.localeCompare(y.id))
   // and any render running that no registry file describes
-  if (detect) found.push(...detectRenders(procs, treeOf(procs, registered)))
+  if (detect) found.push(...await named($, detectRenders(procs, treeOf(procs, registered))))
   // a render that changed to done, failed or stalled since the last poll raises a toast and a
   // native notification, once; the first poll after a (re)load only records where things stand
   if (alerts && seeded) {
